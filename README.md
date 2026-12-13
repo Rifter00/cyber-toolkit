@@ -48,6 +48,32 @@ SMTP_PASS=your-app-password
 DIGEST_EMAIL_TO=you@gmail.com
 ```
 
+## Weekly study companion
+
+`study_companion.py` picks one vulnerability a week that CISA has confirmed is being exploited, and writes a study sheet on it:
+- what the product is, and the bug class explained in plain language
+- how the attack works, conceptually (no exploit code)
+- the MITRE ATT&CK mapping
+- how defenders detect it, and how to fix it
+- key terms, practice ideas, and a quiz with hidden answers
+
+It prefers recent additions with a high chance of exploitation or known ransomware use, and never repeats a bug it has already covered.
+
+```
+python study_companion.py --open                  # this week's pick
+python study_companion.py --cve CVE-2024-3400     # a specific CVE
+```
+Sheets are saved to `~/CyberDigest/study/`. It uses the same `.env` file as the digest.
+
+To schedule it for **Sunday mornings** on Windows (PowerShell):
+```powershell
+$py = (Get-Command pythonw).Source
+$action = New-ScheduledTaskAction -Execute $py -Argument "`"$HOME\cyber_digest\study_companion.py`"" -WorkingDirectory "$HOME\cyber_digest"
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 9:00AM
+Register-ScheduledTask -TaskName "Cyber Study Companion" -Action $action -Trigger $trigger -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable)
+```
+On Mac or Linux, use cron: `0 9 * * 0 /usr/bin/python3 /path/to/study_companion.py`
+
 ## Tweaking
 
 - **Sources**: edit the `FEEDS` list at the top. Mark government or vendor-advisory feeds `"kind": "primary"`.
