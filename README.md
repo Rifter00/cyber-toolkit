@@ -1,4 +1,13 @@
-# Cyber Digest
+# Cyber Toolkit
+
+Personal automations for keeping up with and learning security.
+
+| Tool | Runs | What it does |
+|------|------|--------------|
+| `cyber_digest.py` | Every morning | Neutral briefing on hacks, breaches and vulnerabilities |
+| `study_companion.py` | Every Sunday | Study sheet on one actively exploited vulnerability, with a quiz |
+
+## Daily digest
 
 A morning briefing on hacks, breaches and vulnerabilities, written to be neutral: it separates what's **confirmed** from what's **claimed** (and says who claims it), counts outlets that only repeat one press release as one source, and ranks stories by measured severity (CISA exploited list, EPSS, CVSS), not by how dramatic the headline is.
 
