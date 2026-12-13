@@ -7,6 +7,8 @@ Personal automations for keeping up with and learning security.
 | `cyber_digest.py` | Every morning | Neutral briefing on hacks, breaches and vulnerabilities |
 | `study_companion.py` | Every Sunday | Study sheet on one actively exploited vulnerability, with a quiz |
 | `link_analyzer.py` | On demand | Analyze a suspicious link **without visiting it** |
+| `email_analyzer.py` | On demand | Triage a suspicious email: route, SPF/DKIM/DMARC, disguises, links, attachments |
+| `log_hunter.py` | On demand / weekly | Hunt Windows event logs for signs of attack, mapped to MITRE ATT&CK |
 
 ## Daily digest
 
@@ -88,7 +90,7 @@ On Mac or Linux, use cron: `0 9 * * 0 /usr/bin/python3 /path/to/study_companion.
 
 Checks a suspicious link without ever connecting to it:
 ```
-python link_analyzer.py "hxxps://healing-exhibition[.]admiralx-fcep[.]top/fog"
+python link_analyzer.py "hxxps://random-words[.]brandx-qwzt[.]top/fog"
 ```
 Defanged links (`hxxp`, `[.]`) are fine, and are the safer way to copy them around.
 
@@ -110,6 +112,74 @@ Defanged links (`hxxp`, `[.]`) are fine, and are the safer way to copy them arou
 It never looks up the full hostname, only the registered domain, because spammers often give each message a unique subdomain. Even a DNS lookup of that subdomain can tell them the link was opened.
 
 Other options: `--offline` (structure only), `--json` (machine-readable output).
+
+## Email analyzer
+
+Triage a suspicious email without opening its links or attachments.
+
+**Getting the email:**
+- **Gmail:** open the email → **⋮** → **Download message**, which saves an `.eml` file
+- **Outlook on the web:** **…** → **Download**, which saves an `.eml` file
+- **Outlook desktop:** drag the email to your desktop to save a `.msg` file (needs `pip install extract-msg`), or use **File → Properties** and copy the *Internet headers* into a `.txt` file
+
+```
+python email_analyzer.py suspicious.eml
+python email_analyzer.py headers.txt
+python email_analyzer.py            # paste headers, then Ctrl+Z and Enter
+```
+
+**What it checks:**
+- **The route:** each server the email passed through, the delays between them, and the originating IP
+- **Authentication:** SPF, DKIM and DMARC, read from the result your own mail provider recorded. Lower copies of that header are ignored, because they can be forged.
+- **Disguises:**
+  - display names claiming a brand (`"PayPal Support" <x@gmail.com>`)
+  - display names that contain a different address
+  - lookalike sender domains
+  - a Reply-To that points somewhere else
+- **The sender domain's DMARC policy:** whether the domain can be spoofed at all
+- **Links:** every link goes through the link analyzer, and links whose visible text shows a different site are flagged
+- **Attachments:** SHA-256 fingerprints, plus double extensions (`invoice.pdf.html`), HTML/SVG attachments, macro files and password-protected archives
+
+Options: `--vt` looks up attachment fingerprints on VirusTotal (it never uploads them), `--deep` checks domain ages, `--offline` skips all lookups, `--json` prints machine-readable output.
+
+## Log hunter (Windows)
+
+Reads your Windows event logs (read-only) and hunts for:
+- **Credential attacks:** brute force, password spraying, username guessing, and a successful logon right after failures
+- **Remote access:** RDP and network logons from internet addresses
+- **Account changes:** new accounts, accounts added to Administrators, built-in accounts being enabled
+- **Persistence:** new services and scheduled tasks with suspicious commands
+- **Covering tracks:** cleared logs, and Defender switched off or given exclusions
+- **Execution and malware:** suspicious PowerShell and Defender detections
+
+Every finding links to its MITRE ATT&CK technique.
+
+Run it from PowerShell **as Administrator**, because the Security log requires it:
+```
+python log_hunter.py                 # last 7 days
+python log_hunter.py --hours 24
+python log_hunter.py --file sample.evtx
+```
+Reports are saved to `~/CyberDigest/hunts/`.
+
+**Practice:** public collections of attack logs (for example **EVTX-ATTACK-SAMPLES** on GitHub) can be run with `--file` to see what real techniques look like in the logs.
+
+**Optional, for more visibility:** enable PowerShell script block logging (Group Policy → Administrative Templates → Windows Components → Windows PowerShell), and enable "Audit Other Object Access Events", which logs scheduled task creation with the full command (event 4698).
+
+To run it **weekly**, schedule it with the highest privileges (in an Administrator PowerShell):
+```powershell
+$py = (Get-Command pythonw).Source
+$action = New-ScheduledTaskAction -Execute $py -Argument "`"$HOME\cyber_digest\log_hunter.py`"" -WorkingDirectory "$HOME\cyber_digest"
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 9:30AM
+Register-ScheduledTask -TaskName "Cyber Log Hunt" -Action $action -Trigger $trigger -RunLevel Highest -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable)
+```
+
+## Tests
+
+```
+python tests/run_all.py
+```
+Each tool is tested against realistic fake data: a simulated attack in event-log XML, phishing and legitimate emails, more than 20 links, and mocked feeds and lookups. The tests need no network access and no API key.
 
 ## Tweaking
 

@@ -14,13 +14,13 @@ The script never connects to the suspicious site. It looks at:
        - urlscan.io: a PRIVATE sandbox scan that visits the page for you and reports the
          final destination, redirects, hosting and a screenshot link.
 
-Why it only looks up the registered domain (admiralx-fcep.top) and never the full hostname
-(healing-exhibition.admiralx-fcep.top): spammers often give every message a unique subdomain.
+Why it only looks up the registered domain (brandx-qwzt.top) and never the full hostname
+(random-words.brandx-qwzt.top): spammers often give every message a unique subdomain.
 Even a DNS lookup of that exact hostname can reach the attacker's DNS server and tell them
 the link was opened.
 
 Usage
-  python link_analyzer.py "hxxps://healing-exhibition[.]admiralx-fcep[.]top/fog"
+  python link_analyzer.py "hxxps://random-words[.]brandx-qwzt[.]top/fog"
   python link_analyzer.py URL --vt --urlscan      # add VirusTotal and a private urlscan
   python link_analyzer.py URL --offline           # structure only, no lookups at all
   python link_analyzer.py URL --json              # machine-readable output
@@ -253,6 +253,9 @@ def deglyph(s: str) -> str:
     return s
 
 
+EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+
+
 def try_decode(value: str) -> str | None:
     """Try to reveal a URL hidden in base64 / hex / percent-encoding."""
     v = unquote(unquote(value))
@@ -261,7 +264,7 @@ def try_decode(value: str) -> str | None:
     for candidate in (v, v + "=" * (-len(v) % 4)):
         try:
             dec = base64.urlsafe_b64decode(candidate).decode("utf-8", "strict")
-            if re.search(r"(?i)https?://|\w+\.\w{2,}/", dec):
+            if re.search(r"(?i)https?://|\w+\.\w{2,}/", dec) or EMAIL_RE.fullmatch(dec.strip()):
                 return dec
         except (binascii.Error, UnicodeDecodeError, ValueError):
             pass
@@ -344,16 +347,17 @@ def analyze_structure(r: Report) -> None:
         elif brand_in_label(brand, label, label_parts):
             r.add("high", f"Brand name '{brand}' inside an unrelated domain",
                   f"{registered} is not owned by {brand.title()} (its real domains: {', '.join(sorted(legit))}).")
-        elif len(brand) >= 5 and (levenshtein(deglyph(label), brand) <= 1 or deglyph(label) == brand) and label != brand:
+        elif len(brand) >= 5 and any(c != brand and (levenshtein(deglyph(c), brand) <= 1 or deglyph(c) == brand)
+                                     for c in [label] + label_parts if len(c) >= 4):
             r.add("high", f"Lookalike of '{brand}'",
-                  f"'{label}' is one character or a look-alike swap away from '{brand}'.")
+                  f"'{label}' contains a near-copy of '{brand}' (one character or a look-alike swap away).")
         elif len(brand) >= 5 and re.search(rf"\b{brand}\b", path_text):
             r.add("medium", f"'{brand}' mentioned in the path",
                   f"The page claims to be {brand.title()} but is hosted on {registered}.")
 
     # --- Random-looking / generated names
     rnd_label = [p for p in label_parts if looks_random(p)]
-    # 'admiralx-fcep', 'admiralx-nry': a name plus a short junk suffix, typical of rotating mirror domains.
+    # 'brandx-qwzt', 'admiralx-nry': a name plus a short junk suffix, typical of rotating mirror domains.
     if len(label_parts) >= 2 and not rnd_label:
         last = label_parts[-1]
         vowels = sum(c in "aeiou" for c in last)
@@ -400,6 +404,11 @@ def analyze_structure(r: Report) -> None:
         params += parse_qsl(sp.fragment, keep_blank_values=True)
     for k, v in params:
         decoded = try_decode(v)
+        if decoded and EMAIL_RE.fullmatch(decoded.strip()) and decoded.strip() != unquote(v):
+            r.add("medium", f"Email address hidden (encoded) in '{k}'",
+                  f"Decodes to '{decoded.strip()}'. Phishing links often carry the target's address so the fake page "
+                  "can pre-fill it, and so the sender knows exactly who clicked.")
+            continue
         if k.lower() in REDIRECT_PARAMS and decoded:
             r.add("high", f"Redirect parameter '{k}'",
                   f"Sends you on to: {defang(decoded)[:200]}. Phishers abuse legitimate redirectors this way.")

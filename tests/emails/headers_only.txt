@@ -1,0 +1,6 @@
+
+Received: from [185.220.101.4] by mx.google.com with SMTP; Sun, 13 Dec 2026 07:00:00 +0000
+Authentication-Results: mx.google.com; spf=fail smtp.mailfrom=wellsfargo.com; dkim=none; dmarc=fail header.from=wellsfargo.com
+From: "service@wellsfargo.com" <alerts@secure-wf-online.xyz>
+Subject: Security alert
+Date: Sun, 13 Dec 2026 07:00:00 +0000

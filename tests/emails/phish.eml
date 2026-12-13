@@ -1,0 +1,50 @@
+Received: from mx.example-isp.net (mx.example-isp.net [203.0.113.9]) by
+ inbound.mailhost.com with ESMTPS id 1; Sun, 13 Dec 2026 09:00:05 +0000
+Received: from relay.paypa1-secure.top (unknown [45.133.1.77]) by
+ mx.example-isp.net with ESMTP id 2; Sun, 13 Dec 2026 09:00:02 +0000
+Received: from [10.0.0.5] (helo=localhost) by relay.paypa1-secure.top with
+ SMTP; Sun, 13 Dec 2026 08:59:58 +0000
+Authentication-Results: inbound.mailhost.com; spf=softfail
+ smtp.mailfrom=paypa1-secure.top; dkim=none; dmarc=fail (p=none)
+ header.from=paypa1-secure.top
+Authentication-Results: forged.example; spf=pass dkim=pass dmarc=pass
+From: "PayPal Support" <service@paypa1-secure.top>
+Reply-To: paypal.refunds.desk@gmail.com
+Return-Path: <bounce@mailer-xyz.ru>
+To: david@example.com
+Subject: URGENT: Your account has been suspended - verify within 24 hours
+Date: Sun, 13 Dec 2026 08:59:50 +0000
+Message-ID: <abc123@mailer-xyz.ru>
+X-Mailer: PHPMailer 6.8.0
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============4340280780613300098=="
+
+--===============4340280780613300098==
+Content-Type: multipart/alternative;
+ boundary="===============5383035809048037063=="
+
+--===============5383035809048037063==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Dear customer, verify at https://bit.ly/3abcXy now.
+
+--===============5383035809048037063==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<p>Please <a href=3D"https://random-words.brandx-qwzt.top/fog?u=3DZGF=
+2aWRAZXhhbXBsZS5jb20">https://www.paypal.com/signin</a> to restore access.</p>
+
+--===============5383035809048037063==--
+
+--===============4340280780613300098==
+Content-Type: text/html
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="Invoice_2026.pdf.html"
+MIME-Version: 1.0
+
+PGh0bWw+PGZvcm0+ZmFrZSBsb2dpbjwvZm9ybT48L2h0bWw+
+
+--===============4340280780613300098==--
