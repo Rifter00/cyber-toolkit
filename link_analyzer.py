@@ -416,32 +416,123 @@ def analyze_structure(r: Report) -> None:
 # --------------------------------------------------------------------------------------
 # Passive lookups (never touch the suspicious site)
 # --------------------------------------------------------------------------------------
+def _get_with_retry(url, tries=3, **kw):
+    last = None
+    for i in range(tries):
+        try:
+            resp = HTTP.get(url, timeout=kw.pop("timeout", 25), **kw)
+            if resp.status_code in (429, 500, 502, 503, 504):
+                last = Exception(f"HTTP {resp.status_code}")
+            else:
+                return resp
+        except requests.RequestException as e:
+            last = e
+        time.sleep(2 * (i + 1))
+    raise last
+
+
+def _rdap_json(dom: str) -> tuple[dict | None, str]:
+    """Try rdap.org, then the registry's own RDAP server from IANA's list. Returns (data, source)."""
+    errors = []
+    try:
+        resp = _get_with_retry(f"https://rdap.org/domain/{dom}", tries=2)
+        if resp.status_code == 404:
+            return None, "not found"
+        if resp.ok:
+            return resp.json(), "rdap.org"
+        errors.append(f"rdap.org HTTP {resp.status_code}")
+    except Exception as e:
+        errors.append(f"rdap.org: {type(e).__name__}")
+    try:
+        tld = dom.rsplit(".", 1)[-1]
+        boot = _get_with_retry("https://data.iana.org/rdap/dns.json", tries=2).json()
+        base = next((urls[0] for tlds, urls in boot.get("services", []) if tld in tlds), None)
+        if base:
+            resp = _get_with_retry(base.rstrip("/") + f"/domain/{dom}", tries=2)
+            if resp.status_code == 404:
+                return None, "not found"
+            if resp.ok:
+                return resp.json(), base
+            errors.append(f"registry RDAP HTTP {resp.status_code}")
+        else:
+            errors.append(f"no RDAP server listed for .{tld}")
+    except Exception as e:
+        errors.append(f"registry RDAP: {type(e).__name__}")
+    raise RuntimeError("; ".join(errors))
+
+
+def _whois_query(server: str, query: str) -> str:
+    import socket
+    with socket.create_connection((server, 43), timeout=15) as sock:
+        sock.sendall((query + "\r\n").encode())
+        chunks = []
+        while True:
+            data = sock.recv(4096)
+            if not data:
+                break
+            chunks.append(data)
+    return b"".join(chunks).decode("utf-8", "replace")
+
+
+def _whois(dom: str) -> dict:
+    """Classic WHOIS (port 43) at the registry. Talks to the registry only, never to the domain."""
+    tld = dom.rsplit(".", 1)[-1]
+    iana = _whois_query("whois.iana.org", tld)
+    m = re.search(r"(?im)^(?:refer|whois):\s*(\S+)", iana)
+    if not m:
+        raise RuntimeError(f"no WHOIS server for .{tld}")
+    text = _whois_query(m.group(1), dom)
+    if re.search(r"(?i)no match|not found|no data found|no entries found|status:\s*free", text):
+        return {"not_found": True}
+
+    def field(*names):
+        for n in names:
+            mm = re.search(rf"(?im)^\s*{n}\s*:\s*(.+)$", text)
+            if mm:
+                return mm.group(1).strip()
+        return ""
+    created = field("Creation Date", "Created On", "Registered on", "Registration Time", "created")
+    dm = re.search(r"\d{4}-\d{2}-\d{2}", created)
+    return {"registered": dm.group(0) if dm else created, "registrar": field("Registrar", "Sponsoring Registrar"),
+            "expires": (re.search(r"\d{4}-\d{2}-\d{2}", field("Registry Expiry Date", "Expiration Date", "Expiry Date")) or [""])[0],
+            "status": re.findall(r"(?im)^\s*Domain Status:\s*(\S+)", text), "source": f"WHOIS {m.group(1)}"}
+
+
 def rdap_lookup(r: Report) -> None:
     dom = r.parts.get("registered_domain")
     if not dom or re.fullmatch(r"[\d.:\[\]]+", dom):
         return
+    info: dict = {}
     try:
-        resp = HTTP.get(f"https://rdap.org/domain/{dom}", timeout=20)
-        if resp.status_code == 404:
-            r.lookups["rdap"] = {"status": "not found"}
-            r.add("medium", "Domain not found in registration records",
-                  "It may already have been taken down, or the registry does not publish RDAP data.")
+        data, source = _rdap_json(dom)
+        if data is None:
+            info = {"not_found": True}
+        else:
+            events = {ev.get("eventAction"): ev.get("eventDate", "")[:10] for ev in data.get("events", [])}
+            registrar = ""
+            for ent in data.get("entities", []):
+                if "registrar" in ent.get("roles", []):
+                    for item in (ent.get("vcardArray") or [None, []])[1]:
+                        if item and item[0] == "fn":
+                            registrar = item[3]
+            info = {"registered": events.get("registration"), "expires": events.get("expiration"),
+                    "registrar": registrar, "status": data.get("status", []), "source": source}
+    except Exception as rdap_err:
+        try:
+            info = _whois(dom)
+        except Exception as whois_err:
+            r.lookups["rdap"] = {"error": f"RDAP failed ({rdap_err}); WHOIS failed ({whois_err})",
+                                 "tip": f"try a web lookup, e.g. https://who.is/whois/{dom}"}
             return
-        data = resp.json()
-    except Exception as e:
-        r.lookups["rdap"] = {"error": str(e)}
+
+    if info.get("not_found"):
+        r.lookups["rdap"] = {"status": "not found"}
+        r.add("medium", "Domain not found in registration records",
+              "It may already have been taken down (common for spam domains), or it was never registered.")
         return
-    events = {ev.get("eventAction"): ev.get("eventDate", "")[:10] for ev in data.get("events", [])}
-    registrar = ""
-    for ent in data.get("entities", []):
-        if "registrar" in ent.get("roles", []):
-            for item in (ent.get("vcardArray") or [None, []])[1]:
-                if item and item[0] == "fn":
-                    registrar = item[3]
-    created = events.get("registration")
-    r.lookups["rdap"] = {"registered": created, "expires": events.get("expiration"),
-                         "registrar": registrar, "status": data.get("status", [])}
-    if created:
+    r.lookups["rdap"] = {k: v for k, v in info.items() if v}
+    created = info.get("registered")
+    if created and re.fullmatch(r"\d{4}-\d{2}-\d{2}", created):
         age = (dt.date.today() - dt.date.fromisoformat(created)).days
         r.lookups["rdap"]["age_days"] = age
         if age < 30:
@@ -452,7 +543,7 @@ def rdap_lookup(r: Report) -> None:
         elif age > 3 * 365:
             r.add("info", f"Domain is {age // 365} years old",
                   "An older domain lowers the risk somewhat, but compromised old sites are used too.")
-    if any("hold" in s.lower() for s in data.get("status", [])):
+    if any("hold" in str(s).lower() for s in info.get("status", [])):
         r.add("high", "Registry has put the domain on hold",
               "A 'hold' status usually means the registry or registrar suspended it, often for abuse.")
 
@@ -461,14 +552,22 @@ def crtsh_lookup(r: Report) -> None:
     dom = r.parts.get("registered_domain")
     if not dom:
         return
-    try:
-        resp = HTTP.get("https://crt.sh/", params={"q": dom, "output": "json"}, timeout=30)
-        certs = resp.json() if resp.text.strip().startswith("[") else []
-    except Exception as e:
-        r.lookups["crtsh"] = {"error": str(e)}
-        return
+    certs, errors = {}, []
+    # Exact name AND every subdomain/wildcard ('%.' is crt.sh's wildcard syntax).
+    for q in (dom, f"%.{dom}"):
+        try:
+            resp = _get_with_retry("https://crt.sh/", params={"q": q, "output": "json"}, timeout=45)
+            if resp.text.strip().startswith("["):
+                for c in resp.json():
+                    certs[c.get("id")] = c
+            else:
+                errors.append(f"{q}: HTTP {resp.status_code}")
+        except Exception as e:
+            errors.append(f"{q}: {type(e).__name__}")
+    certs = list(certs.values())
     if not certs:
-        r.lookups["crtsh"] = {"certificates": 0}
+        r.lookups["crtsh"] = {"certificates": 0, **({"error": "; ".join(errors)} if errors else
+                              {"note": "none logged - the site may not use HTTPS, or the domain is brand new"})}
         return
     first = min(c.get("not_before", "")[:10] for c in certs)
     names = set()
@@ -481,6 +580,13 @@ def crtsh_lookup(r: Report) -> None:
     if any(n.startswith("*.") for n in names) and r.parts.get("subdomain"):
         r.add("low", "Wildcard certificate covers every subdomain",
               "Consistent with a domain set up to answer any random subdomain.")
+    try:
+        age = (dt.date.today() - dt.date.fromisoformat(first)).days
+        if age < 30 and "age_days" not in r.lookups.get("rdap", {}):
+            r.add("medium", f"First certificate issued only {age} days ago",
+                  "Suggests the domain was set up very recently.")
+    except ValueError:
+        pass
 
 
 def virustotal_lookup(r: Report) -> None:
