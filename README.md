@@ -6,6 +6,7 @@ Personal automations for keeping up with and learning security.
 |------|------|--------------|
 | `cyber_digest.py` | Every morning | Neutral briefing on hacks, breaches and vulnerabilities |
 | `study_companion.py` | Every Sunday | Study sheet on one actively exploited vulnerability, with a quiz |
+| `link_analyzer.py` | On demand | Analyze a suspicious link **without visiting it** |
 
 ## Daily digest
 
@@ -82,6 +83,33 @@ $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 9:00AM
 Register-ScheduledTask -TaskName "Cyber Study Companion" -Action $action -Trigger $trigger -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable)
 ```
 On Mac or Linux, use cron: `0 9 * * 0 /usr/bin/python3 /path/to/study_companion.py`
+
+## Link analyzer
+
+Checks a suspicious link without ever connecting to it:
+```
+python link_analyzer.py "hxxps://healing-exhibition[.]admiralx-fcep[.]top/fog"
+```
+Defanged links (`hxxp`, `[.]`) are fine, and are the safer way to copy them around.
+
+**What it checks**
+- **Structure:** the real registered domain versus the disguise; brand names in subdomains; lookalikes (`paypa1`, `rnicrosoft`); punycode and homoglyphs; the `@` trick; IP-address hosts; random or generated names; redirect parameters and base64-hidden destinations; shorteners; abused free hosting; risky TLDs and file types; tracking tokens; embedded email addresses.
+- **Public records** (the attacker's servers are not contacted):
+  - RDAP: registration date and registrar
+  - Certificate Transparency: first certificate seen, wildcard certificates
+- **Optional:**
+  - `--vt` checks VirusTotal. It only looks the link up and never submits it.
+  - `--urlscan` runs a **private** urlscan.io sandbox scan that shows the final destination, hosting, verdict and a screenshot link.
+
+  Both need free API keys in `.env`:
+  ```
+  VT_API_KEY=...        # virustotal.com -> profile -> API key
+  URLSCAN_API_KEY=...   # urlscan.io -> settings -> API keys
+  ```
+
+It never looks up the full hostname, only the registered domain, because spammers often give each message a unique subdomain. Even a DNS lookup of that subdomain can tell them the link was opened.
+
+Other options: `--offline` (structure only), `--json` (machine-readable output).
 
 ## Tweaking
 
