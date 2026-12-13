@@ -92,7 +92,15 @@ def load_message(path: str | None) -> email.message.EmailMessage:
                                   filename=getattr(att, "longFilename", None) or getattr(att, "shortFilename", "attachment"))
         return em
     if path:
-        data = Path(path).read_bytes()
+        p = Path(path).expanduser()
+        if not p.is_file():
+            near = sorted([*p.parent.glob("*.eml"), *p.parent.glob("*.msg")] if p.parent.is_dir() else [],
+                          key=lambda f: f.stat().st_mtime, reverse=True)[:5]
+            hint = ("\nEmail files in that folder (newest first):\n" + "\n".join(f"  {f}" for f in near)) if near else \
+                   ("\nNo .eml or .msg files there. Save the email first: Gmail -> ⋮ -> Download message, "
+                    "Outlook on the web -> ... -> Download.")
+            sys.exit(f"File not found: {p}{hint}")
+        data = p.read_bytes()
     else:
         print("Paste the email headers (or the whole raw email), then press Ctrl+Z and Enter "
               "(Windows) or Ctrl+D (Mac/Linux):", file=sys.stderr)
